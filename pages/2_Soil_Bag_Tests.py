@@ -11,14 +11,15 @@ from bag_model import BagParameters,response,corrected_test
 st.set_page_config(page_title='Soil–bag compression tests',layout='wide')
 st.title('Soil–bag compression and test comparison')
 st.markdown('Compress a rectangular soil specimen inside a bag and compare its predicted response with the five supplied tests. Soil compression mobilizes bag tension and confinement. Soil softening and optional bag rupture allow the total resistance to decline.')
-st.info('Exploratory model. Dimensions and material defaults are illustrative, not measured or fitted. Enter the actual test conditions before assessing agreement. This page has no central air cavity.')
+st.info('Exploratory model. The 400 mm height and width defaults are rough estimates for the lower upright column section in the supplied photograph. Depth is assumed to be 400 mm. These are not measured test-specimen dimensions. Material defaults are illustrative. Enter actual test conditions before assessing agreement. This page has no central air cavity.')
 with st.sidebar:
     def box(label,value,key,minimum=0.,help=None):
         return st.number_input(label,min_value=float(minimum),value=float(value),format='%.6g',key='bag_'+key,help=help)
     st.header('Rectangular specimen')
-    H=box('Initial height (mm)',300,'H',.001)/1000
-    W=box('Initial width (mm)',200,'W',.001)/1000
-    D=box('Initial depth (mm)',200,'D',.001)/1000
+    st.caption('Photo-based starting estimate: lower upright section only. Depth assumes a square footprint; use actual test dimensions for comparisons.')
+    H=box('Initial height (mm)',400,'H',.001)/1000
+    W=box('Initial width (mm)',400,'W',.001)/1000
+    D=box('Initial depth (mm)',400,'D',.001)/1000
     st.header('Soil response')
     E=box('Initial soil Young’s modulus (MPa)',5,'E',.001)*1e6
     cap=box('Soil hardening stress scale (kPa)',500,'cap',.001)*1000
@@ -114,7 +115,7 @@ with theory:
     st.latex(r'p_b=t_b\sigma_b/r_e,\quad F=WD(q_s+c\,p_b),\quad\delta=H\varepsilon')
     st.markdown('This is a phenomenological monotonic loading envelope. The equivalent-radius rule is an approximation for rectangular bags, not an exact membrane solution. Lateral expansion is prescribed rather than solved by radial equilibrium. Corners, seams, paper anisotropy, end friction, local bulging, and confinement feedback on dilation are omitted. Initial dimensions define nominal stresses. Unloading, cyclic plasticity, gas pressure, and time-dependent behavior are not modeled.')
     st.subheader('4. Interpreting comparisons')
-    st.markdown('The source columns are Position (in) and Load (lbf). Conversion factors are 25.4 mm/in and 4.4482216152605 N/lbf. The first position is a provisional travel origin. Contact offsets and compliance require test information. Load drops alone do not identify whether soil or bag failed. Different parameter combinations can fit similar axial curves. Dimensions, moisture, density, rates, and bag properties were not supplied. Filename labels are preserved without assigning unverified conditions. Use measured metadata and held-out tests before claiming validation.')
+    st.markdown('The source columns are Position (in) and Load (lbf). Conversion factors are 25.4 mm/in and 4.4482216152605 N/lbf. The first position is a provisional travel origin. Contact offsets and compliance require test information. Load drops alone do not identify whether soil or bag failed. Different parameter combinations can fit similar axial curves. Measured dimensions, moisture, density, rates, and bag properties were not supplied. The default 400 × 400 × 400 mm geometry approximates the photographed lower upright section; it does not establish the size of the five laboratory specimens. Filename labels are preserved without assigning unverified conditions. Use measured metadata and held-out tests before claiming validation.')
     st.markdown('[Measurement reference: Instron, Universal Testing Machine Compliance](https://www.instron.com/wp-content/uploads/2024/07/compliance-correction.pdf). The response equations above are empirical model choices.')
 def csv_text(columns):
     f=io.StringIO();w=csv.writer(f);w.writerow(columns);w.writerows(zip(*columns.values()));return f.getvalue()

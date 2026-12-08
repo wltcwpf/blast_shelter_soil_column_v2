@@ -3,9 +3,9 @@ import numpy as np
 
 @dataclass(frozen=True)
 class BagParameters:
-    height: float=.30
-    width: float=.20
-    depth: float=.20
+    height: float=.40
+    width: float=.40
+    depth: float=.40
     soil_E: float=5e6
     soil_cap: float=500e3
     peak_strain: float=.15
