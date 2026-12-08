@@ -1,0 +1,32 @@
+[
+  {
+    "id": 1,
+    "label": "Test 1",
+    "source": "PS graph 1 (disp c).xlsx",
+    "rows": 19238
+  },
+  {
+    "id": 2,
+    "label": "Test 2",
+    "source": "PS graph 2 (disp c).xlsx",
+    "rows": 18707
+  },
+  {
+    "id": 3,
+    "label": "Test 3",
+    "source": "PS graph 3 (disp c).xlsx",
+    "rows": 16360
+  },
+  {
+    "id": 4,
+    "label": "Test 4 (dry)",
+    "source": "PS graph 4 (disp c  dry).xlsx",
+    "rows": 22319
+  },
+  {
+    "id": 5,
+    "label": "Test 5 (load c)",
+    "source": "PS graph 5 (load c).xlsx",
+    "rows": 7922
+  }
+]
