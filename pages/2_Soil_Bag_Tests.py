@@ -8,6 +8,7 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 from bag_model import BagParameters,response,corrected_test
+from soil_bag_guide import render_soil_parameters
 st.set_page_config(page_title='Soil–bag compression tests',layout='wide')
 st.title('Soil–bag compression and test comparison')
 st.markdown('Compress a rectangular soil specimen inside a bag and compare its predicted response with the five supplied tests. Soil compression mobilizes bag tension and confinement. Soil softening and optional bag rupture allow the total resistance to decline.')
@@ -22,11 +23,11 @@ with st.sidebar:
     D=box('Initial depth (mm)',400,'D',.001)/1000
     st.header('Soil response')
     E=box('Initial soil Young’s modulus (MPa)',5,'E',.001)*1e6
-    cap=box('Soil hardening stress scale (kPa)',500,'cap',.001)*1000
+    cap=box('Soil loading-curve stress scale q꜀ (kPa)',500,'cap',.001)*1000
     ep=box('Strain at soil peak (%)',15,'ep',.001)/100
     res=box('Residual soil resistance (% of peak)',60,'res')/100
     soft=box('Soil softening strain scale (%)',8,'soft',.001)/100
-    lat=box('Lateral / axial strain ratio',.3,'lat',help='Prescribed effective expansion ratio, not a full 3D Poisson law.')
+    lat=box('Effective lateral expansion ratio β',.3,'lat',help='Prescribed effective expansion ratio, not a full 3D Poisson law.')
     st.header('Bag material')
     material=st.selectbox('Bag material',['Paper','Membrane'],key='bag_material')
     st.caption('Selection loads illustrative editable presets. These are not measured bag properties.')
@@ -102,11 +103,7 @@ with components:
     fig.update_layout(xaxis_title='Axial strain (%)',yaxis_title='Nominal axial stress (kPa)',height=420);st.plotly_chart(fig,width='stretch')
     st.caption('The bag contribution is additional axial resistance induced by lateral confinement. Direct axial load in bag fabric is omitted.')
 with theory:
-    st.subheader('1. Soil compression')
-    st.markdown('Before the prescribed peak strain εₚ, a hyperbolic curve represents decreasing tangent stiffness. Eₛ is the initial soil Young’s modulus, q꜀ the hardening stress scale, Rₛ the residual fraction, and sₛ the softening strain scale.')
-    st.latex(r'q_{pre}=\frac{E_s\varepsilon}{1+E_s\varepsilon/q_c},\quad q_p=q_{pre}(\varepsilon_p)')
-    st.latex(r'q_s(\varepsilon>\varepsilon_p)=q_p[R_s+(1-R_s)e^{-(\varepsilon-\varepsilon_p)/s_s}]')
-    st.markdown('εₚ marks the soil contribution’s peak. The total soil–bag peak may occur at another strain.')
+    render_soil_parameters(p)
     st.subheader('2. Bag tension and optional damage')
     st.markdown('Prescribe lateral strain εₗ = βε. β is an effective expansion ratio. The intact bag develops tensile stress Eᵦεₗ, where Eᵦ is bag Young’s modulus. With damage enabled, tensile strength fᵦ is reached at εᵣ = fᵦ/(Eᵦβ). Resistance then decays toward residual fraction Rᵦ over strain scale sᵦ. Paper and membrane use editable illustrative presets.')
     st.latex(r'\sigma_b(\varepsilon>\varepsilon_r)=f_b[R_b+(1-R_b)e^{-(\varepsilon-\varepsilon_r)/s_b}]')
