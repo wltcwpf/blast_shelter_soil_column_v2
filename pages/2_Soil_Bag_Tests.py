@@ -7,15 +7,238 @@ from dataclasses import asdict
 import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
-from bag_model import BagParameters,response,corrected_test
-from soil_bag_guide import render_soil_parameters
+# BEGIN bundled model and guide (refresh with bundle_page.py)
+from dataclasses import dataclass, asdict
+import numpy as np
+
+@dataclass(frozen=True)
+class BagParameters:
+    height: float=.254
+    width: float=.254
+    depth: float=.254
+    soil_E: float=5e6
+    soil_cap: float=500e3
+    peak_strain: float=.15
+    residual_ratio: float=.6
+    soil_softening: float=.08
+    lateral_ratio: float=.3
+    bag_E: float=300e6
+    bag_thickness: float=.0002
+    bag_strength: float=15e6
+    rupture_softening: float=.015
+    bag_residual: float=0.
+    confinement_factor: float=3.
+    rupture: bool=True
+
+    tape_rings: int=4
+    tape_width: float=.0508
+    tape_stiffness: float=0.  # N/m per unit hoop strain
+
+    exponent: float=1.
+    seating: float=0.
+
+    def validate(self):
+        if not all(np.isfinite(v) for v in asdict(self).values()):raise ValueError('All parameters must be finite.')
+        for k in ['height','width','depth','soil_E','soil_cap','peak_strain','soil_softening','rupture_softening']:
+            if getattr(self,k)<=0:raise ValueError(k+' must be positive.')
+        for k in ['tape_width','tape_stiffness','tape_rings','bag_E','bag_thickness','bag_strength','lateral_ratio','confinement_factor']:
+            if getattr(self,k)<0:raise ValueError(k+' must be nonnegative.')
+        if not 0 <= self.seating < self.peak_strain or self.exponent < 1:
+            raise ValueError('Seating must be below peak strain and loading exponent must be at least one.')
+        if self.tape_rings != int(self.tape_rings):
+            raise ValueError('Tape ring count must be an integer.')
+        if not 0<self.peak_strain<1:raise ValueError('Peak strain must be between 0 and 1.')
+        if not 0<=self.residual_ratio<=1 or not 0<=self.bag_residual<=1:raise ValueError('Residual fractions must be between 0 and 1.')
+
+def loading_strain(e,p):
+    span=p.peak_strain-p.seating
+    return p.peak_strain*(np.maximum(e-p.seating,0)/span)**p.exponent
+
+
+def response(p,strain):
+    p.validate();e=np.asarray(strain,dtype=float)
+    if np.any(~np.isfinite(e)) or np.any(e<0) or np.any(e>=1):raise ValueError('Strain must be finite and between 0 and 1.')
+    u=loading_strain(np.minimum(e,p.peak_strain),p)
+    pre=p.soil_E*u/(1+p.soil_E*u/p.soil_cap)
+    qp=p.soil_E*p.peak_strain/(1+p.soil_E*p.peak_strain/p.soil_cap)
+    post=qp*(p.residual_ratio+(1-p.residual_ratio)*np.exp(-np.maximum(e-p.peak_strain,0)/p.soil_softening))
+    soil=np.where(e<=p.peak_strain,pre,post);lateral=p.lateral_ratio*e;trial=p.bag_E*lateral
+    if p.rupture and p.bag_E*p.lateral_ratio>0:
+        er=p.bag_strength/(p.bag_E*p.lateral_ratio)
+        after=p.bag_strength*(p.bag_residual+(1-p.bag_residual)*np.exp(-np.maximum(e-er,0)/p.rupture_softening))
+        bag=np.where(e<=er,trial,after)
+    else:bag=trial
+    radius=p.width*p.depth/(p.width+p.depth)
+    # Average over initial height. Overlapping layers add linearly.
+    tape_pressure=(p.tape_rings*p.tape_width/p.height)*p.tape_stiffness*lateral/radius
+    wall_pressure=p.bag_thickness*bag/radius
+    pressure=wall_pressure+tape_pressure;extra=p.confinement_factor*pressure
+    return dict(strain=e,shortening_m=e*p.height,soil_stress_Pa=soil,bag_contribution_Pa=p.confinement_factor*wall_pressure,tape_contribution_Pa=p.confinement_factor*tape_pressure,tape_pressure_Pa=tape_pressure,confinement_Pa=pressure,stress_Pa=soil+extra,force_N=(soil+extra)*p.width*p.depth,lateral_strain=lateral,bag_stress_Pa=bag)
+
+def corrected_test(position_in,load_lbf,contact_mm=0.,tare_N=0.,compliance_mm_kN=0.):
+    x=np.asarray(position_in,dtype=float);f=np.asarray(load_lbf,dtype=float)*4.4482216152605-tare_N
+    if len(x)==0 or len(x)!=len(f) or not np.all(np.isfinite(x)) or not np.all(np.isfinite(f)):raise ValueError('Invalid test arrays.')
+    if compliance_mm_kN<0:raise ValueError('Compliance must be nonnegative.')
+    return (x-x[0])*25.4-contact_mm-compliance_mm_kN*f/1000,f
+
+"""Interactive explanations of empirical soil-bag model parameters."""
+import numpy as np
+
+import plotly.graph_objects as go
+import streamlit as st
+
+
+def soil_stress(e,p):
+    u=loading_strain(np.minimum(e,p.peak_strain),p)
+    loading=p.soil_E*u/(1+p.soil_E*u/p.soil_cap)
+    peak=p.soil_E*p.peak_strain/(1+p.soil_E*p.peak_strain/p.soil_cap)
+    after=peak*(p.residual_ratio+(1-p.residual_ratio)*np.exp(-np.maximum(e-p.peak_strain,0)/p.soil_softening))
+    return np.where(e<=p.peak_strain,loading,after),peak
+
+
+def readable_plot(fig):
+    """Apply large, high-contrast typography to instructional plots."""
+    fig.update_layout(
+        font=dict(family='Arial, sans-serif',size=19,color='#172033'),
+        xaxis=dict(title_font=dict(size=21),tickfont=dict(size=17),automargin=True),
+        yaxis=dict(title_font=dict(size=21),tickfont=dict(size=17),automargin=True),
+        legend=dict(font=dict(size=17),orientation='h',y=-.24,x=0),
+        margin=dict(l=95,r=55,t=95,b=165),
+        hoverlabel=dict(font_size=18),
+    )
+    for annotation in fig.layout.annotations:
+        annotation.update(font=dict(size=19,color=annotation.font.color or '#172033'),
+                          bgcolor='rgba(255,255,255,0.94)',borderpad=5)
+    return fig
+
+
+def render_soil_parameters(p):
+    st.subheader('1. Read the soil response curve')
+    st.markdown('The soil contribution first rises with compression, reaches a prescribed peak, and then decreases toward a residual resistance. The following plots isolate this soil contribution so that each parameter can be read directly. Bag confinement is added in the later steps.')
+    limit=min(.99,max(.25,p.peak_strain+3*p.soil_softening))
+    e=np.linspace(0,limit,800)
+    q,qp=soil_stress(e,p);qr=p.residual_ratio*qp
+    fig=go.Figure()
+    fig.add_trace(go.Scatter(x=e*100,y=q/1000,name='Soil contribution',line=dict(color='#2563eb',width=3)))
+    fig.add_hline(y=qr/1000,line_dash='dash',line_color='#16a34a',annotation_text='Residual level Rₛ qₚ',annotation_position='bottom right')
+    fig.add_trace(go.Scatter(x=[p.peak_strain*100],y=[qp/1000],mode='markers',marker=dict(size=10,color='#dc2626'),name='Soil peak'))
+    fig.add_annotation(x=p.peak_strain*100,y=qp/1000,text='Peak: (εₚ, qₚ)',showarrow=True,ax=60,ay=-55)
+    fig.add_vline(x=p.peak_strain*100,line_dash='dot',line_color='#dc2626')
+    es=p.peak_strain+p.soil_softening
+    if es<=limit:
+        qs=qr+(qp-qr)*np.exp(-1)
+        fig.add_trace(go.Scatter(x=[es*100],y=[qs/1000],mode='markers',marker=dict(size=9,color='#9333ea'),name='One softening scale (sₛ)'))
+        fig.add_annotation(x=es*100,y=qs/1000,text='εₚ + sₛ<br>63.2% of drop completed',showarrow=True,ax=80,ay=-80)
+        fig.add_shape(type='line',x0=p.peak_strain*100,x1=es*100,y0=qr/1000,y1=qr/1000,line=dict(color='#9333ea',width=5))
+        fig.add_annotation(x=(p.peak_strain+es)*50,y=qr/1000,text='← sₛ →',showarrow=False,yshift=18,font=dict(color='#9333ea'))
+    fig.update_layout(height=650,xaxis_title='Axial compression strain (%)',yaxis_title='Soil axial stress contribution (kPa)',margin=dict(t=65),legend=dict(orientation='h',y=-.25))
+    st.plotly_chart(readable_plot(fig),width='stretch')
+    st.caption('This illustration may extend beyond the simulation range to show the softening trend. It stops below 100% compression. The total soil–bag peak can differ from the soil peak shown here.')
+    st.markdown(f'''| Parameter | Physical interpretation | Current value |
+|---|---|---|
+| Eₛ — soil stiffness scale | Slope with respect to mobilized strain at its origin | {p.soil_E/1e6:.3g} MPa |
+| q꜀ — loading-curve stress scale | Asymptote of the loading branch if it were continued without softening | {p.soil_cap/1000:.3g} kPa |
+| εₚ — strain at soil peak | Compression strain where the soil curve switches to softening | {p.peak_strain*100:.3g}% |
+| qₚ — calculated soil peak stress | Loading stress evaluated at εₚ | {qp/1000:.3g} kPa |
+| Rₛ — residual soil fraction | Fraction of peak stress approached after softening | {p.residual_ratio*100:.3g}% |
+| sₛ — softening strain scale | Additional strain over which 63.2% of the peak-to-residual drop occurs | {p.soil_softening*100:.3g} percentage points |''')
+    if p.residual_ratio==1:
+        st.caption('With residual fraction equal to 100%, the soil curve stays at its peak after εₚ, so there is no softening drop.')
+    if es>limit:
+        st.caption('The point εₚ + sₛ falls beyond the illustrated strain range and is not marked.')
+    st.markdown('**Loading branch.** A loose specimen may shorten before much resistance develops. The effective offset d delays the soil response while the bag still stretches. A larger exponent n delays the rise further. These fitted values describe the curve; they cannot distinguish compaction from machine seating.')
+    st.latex(r'\varepsilon_0=d/H,\quad u=\varepsilon_p\left(\frac{\max(0,\varepsilon-\varepsilon_0)}{\varepsilon_p-\varepsilon_0}\right)^n,\quad q_s=\frac{E_s u}{1+E_s u/q_c}\quad (\varepsilon\leq\varepsilon_p)')
+    st.markdown('At peak strain, u equals the peak strain. With zero offset and n = 1, the stiffness scale equals the initial soil tangent modulus. For the calibrated curves it is an effective scale.')
+    st.markdown('**After the peak.** The curve approaches Rₛqₚ. A smaller sₛ produces a sharper load decrease; a larger value spreads the decrease over more compression. Strain scale is an absolute strain increment: a scale of 8% means eight percentage points after the peak.')
+    st.latex(r'q_s=q_p\left[R_s+(1-R_s)e^{-(\varepsilon-\varepsilon_p)/s_s}\right]\quad(\varepsilon>\varepsilon_p)')
+    st.write(f'For the current height of {p.height*1000:.0f} mm, the prescribed soil peak occurs at {p.height*p.peak_strain*1000:.2f} mm shortening. The residual soil stress approaches {qr/1000:.2f} kPa.')
+    st.subheader('How the loading stress scale changes the curve')
+    fig=go.Figure()
+    loading_e=np.linspace(0,min(.99,max(.25,2*p.peak_strain)),400)
+    for factor,color in [(.5,'#0891b2'),(1,'#2563eb'),(2,'#ea580c')]:
+        cap=p.soil_cap*factor
+        u=loading_strain(loading_e,p)
+        y=p.soil_E*u/(1+p.soil_E*u/cap)
+        fig.add_trace(go.Scatter(x=loading_e*100,y=y/1000,name=f'q꜀ = {cap/1000:.3g} kPa',line=dict(color=color,width=3 if factor==1 else 2)))
+    fig.add_hline(y=p.soil_cap/1000,line_dash='dash',annotation_text='Current q꜀: loading asymptote')
+    fig.add_vline(x=p.peak_strain*100,line_dash='dot',annotation_text='εₚ: softening begins')
+    fig.update_layout(height=540,xaxis_title='Axial compression strain (%)',yaxis_title='Loading-branch stress (kPa)',legend=dict(orientation='h',y=-.25))
+    st.plotly_chart(readable_plot(fig),width='stretch')
+    st.caption('These are loading-branch illustrations with Eₛ and εₚ fixed. Their continuation beyond εₚ shows the mathematical loading trend; the actual model uses its softening equation there.')
+    st.subheader('Lateral expansion and its connection to Poisson’s ratio')
+    st.markdown('The effective lateral expansion ratio β prescribes how much the specimen expands sideways as it shortens. For example, β = 0.30 assigns 3% lateral expansion to 10% axial compression.')
+    st.latex(r'\varepsilon_l=\beta\varepsilon')
+    fig=go.Figure()
+    x=np.linspace(0,min(.99,max(.15,p.peak_strain)),150)
+    for value,color in [(0.,'#94a3b8'),(p.lateral_ratio,'#2563eb'),(p.lateral_ratio*1.5 if p.lateral_ratio>0 else .3,'#ea580c')]:
+        fig.add_trace(go.Scatter(x=x*100,y=value*x*100,name=f'β = {value:.3g}',line=dict(color=color)))
+    fig.update_layout(height=500,xaxis_title='Axial compression strain (%)',yaxis_title='Lateral expansion strain (%)',legend=dict(orientation='h',y=-.25))
+    st.plotly_chart(readable_plot(fig),width='stretch')
+    st.markdown('In small-strain unconfined uniaxial elasticity, this positive expansion-to-compression ratio equals Poisson’s ratio ν. In the bag, lateral confinement develops and sand can compact or dilate as it deforms. Here β is an editable effective constant; the model prescribes lateral expansion rather than solving it from the evolving stress state. Increasing β mobilizes bag tension more quickly and reaches the specified bag tensile strength at a smaller axial strain when damage is enabled.')
+
+FITTED_PRESETS = [{'E': 15.384159,
+  'after': 1.495651,
+  'before': 9.952122,
+  'cap': 709.281595,
+  'ep': 12.431,
+  'n': 1.361698,
+  'peak_kN': 37.095055,
+  'res': 0.0,
+  'seat': 5.237514,
+  'soft': 15.62915,
+  'travel_mm': 31.57474},
+ {'E': 19.276005,
+  'after': 1.152545,
+  'before': 15.516443,
+  'cap': 885.982841,
+  'ep': 13.133,
+  'n': 1.733906,
+  'peak_kN': 45.469721,
+  'res': 0.0,
+  'seat': 1.023181,
+  'soft': 11.091704,
+  'travel_mm': 33.35782},
+ {'E': 42.365003,
+  'after': 1.11595,
+  'before': 15.161411,
+  'cap': 709.611248,
+  'ep': 12.359,
+  'n': 2.259308,
+  'peak_kN': 42.918666,
+  'res': 73.019295,
+  'seat': 0.0,
+  'soft': 0.05,
+  'travel_mm': 31.39186},
+ {'E': 11.450065,
+  'after': 1.288417,
+  'before': 13.39975,
+  'cap': 778.222369,
+  'ep': 23.773,
+  'n': 5.264929,
+  'peak_kN': 40.101163,
+  'res': 0.0,
+  'seat': 0.0,
+  'soft': 10.196456,
+  'travel_mm': 60.38342},
+ {'E': 12.156905,
+  'after': 1.101611,
+  'before': 17.184431,
+  'cap': 898.355392,
+  'ep': 24.991,
+  'n': 3.806653,
+  'peak_kN': 43.744701,
+  'res': 82.082733,
+  'seat': 0.0,
+  'soft': 2.784152,
+  'travel_mm': 63.47714}]
+# END bundled model and guide
 st.set_page_config(page_title='Soil–bag compression tests',layout='wide')
 st.title('Soil–bag compression and test comparison')
 st.markdown('Compress a rectangular soil specimen inside a bag and compare its predicted response with the five supplied tests. Soil compression mobilizes bag tension and confinement. Soil softening and optional bag rupture allow the total resistance to decline.')
 st.info('Test setup: KEVIDKO Solex natural kraft paper bag with rope handles, nominally 10 × 10 × 10 in (254 mm per side). Four single rings of 2 in Gorilla duct tape sit side by side around the bag, covering 8 of 10 inches of its height.')
 st.caption('Black or silver tape was used; color by test was not recorded here. The listed 100 gsm paper was a different supplier’s option. Soil and paper properties are illustrative. Use measured filled dimensions when available.')
 manifest=json.loads((ROOT/'data/manifest.json').read_text());labels=[x['label'] for x in manifest]
-fits=json.loads((ROOT/'data/fits.json').read_text())
+fits=FITTED_PRESETS
 fields=['E','cap','ep','res','soft','n','seat']
 original=dict(E=5.,cap=500.,ep=15.,res=60.,soft=8.,n=1.,seat=0.)
 with st.sidebar:
@@ -82,7 +305,14 @@ with st.sidebar:
     st.header('Simulation range')
     maxe=box('Maximum axial strain (%)',31,'maxe',.001)/100
     points=int(box('Number of simulation points',601,'points',50))
-p=BagParameters(H,W,D,E,cap,ep,res,soft,lat,be,bt,strength,bs,br,conf,rupture,tape_rings=rings,tape_width=band,tape_stiffness=stiffness,exponent=n,seating=seat/(1000*H))
+p=BagParameters(
+    height=H, width=W, depth=D, soil_E=E, soil_cap=cap, peak_strain=ep,
+    residual_ratio=res, soil_softening=soft, lateral_ratio=lat, bag_E=be,
+    bag_thickness=bt, bag_strength=strength, rupture_softening=bs,
+    bag_residual=br, confinement_factor=conf, rupture=rupture,
+    tape_rings=rings, tape_width=band, tape_stiffness=stiffness,
+    exponent=n, seating=seat/(1000*H),
+)
 if rings and not stiffness:st.warning("Tape stiffness is unknown. The simulation excludes tape resistance until you enter a stiffness in the sidebar.")
 try:
     if points>20000:raise ValueError('Use at most 20,000 simulation points.')
