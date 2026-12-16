@@ -1,32 +1,47 @@
 [
   {
     "id": 1,
-    "label": "Test 1",
+    "label": "T1 · Standard cube 1 · Displacement control",
     "source": "PS graph 1 (disp c).xlsx",
-    "rows": 19238
+    "rows": 19238,
+    "cube": 1,
+    "control": "Displacement",
+    "condition": "Standard"
   },
   {
     "id": 2,
-    "label": "Test 2",
+    "label": "T2 · Standard cube 2 · Displacement control",
     "source": "PS graph 2 (disp c).xlsx",
-    "rows": 18707
+    "rows": 18707,
+    "cube": 2,
+    "control": "Displacement",
+    "condition": "Standard"
   },
   {
     "id": 3,
-    "label": "Test 3",
+    "label": "T3 · Standard cube 3 · Displacement control",
     "source": "PS graph 3 (disp c).xlsx",
-    "rows": 16360
+    "rows": 16360,
+    "cube": 3,
+    "control": "Displacement",
+    "condition": "Standard"
   },
   {
     "id": 4,
-    "label": "Test 4 (dry)",
+    "label": "T4 · Dried sand cube 1 · Displacement control",
     "source": "PS graph 4 (disp c  dry).xlsx",
-    "rows": 22319
+    "rows": 22319,
+    "cube": 1,
+    "control": "Displacement",
+    "condition": "Dried sand"
   },
   {
     "id": 5,
-    "label": "Test 5 (load c)",
+    "label": "T5 · Standard cube 1 · Load control",
     "source": "PS graph 5 (load c).xlsx",
-    "rows": 7922
+    "rows": 7922,
+    "cube": 1,
+    "control": "Load",
+    "condition": "Standard"
   }
 ]

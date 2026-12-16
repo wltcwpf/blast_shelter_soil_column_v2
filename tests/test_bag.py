@@ -24,9 +24,24 @@ class BagTests(unittest.TestCase):
         for p in [replace(BagParameters(),width=0),replace(BagParameters(),residual_ratio=2)]:
             with self.assertRaises(ValueError):response(p,[.1])
         with self.assertRaises(ValueError):response(BagParameters(),[1])
+    def test_wrap(self):
+        p=BagParameters(tape_stiffness=10000.)
+        out=response(p,[.1])
+        self.assertAlmostEqual(out['tape_pressure_Pa'][0],.8*10000*.03/.127)
+        bare=response(replace(p,tape_rings=0),[.1])
+        self.assertAlmostEqual(out['force_N'][0]-bare['force_N'][0],.254**2*3*.8*10000*.03/.127)
+        np.testing.assert_allclose(bare['force_N'],response(BagParameters(),[.1])['force_N'])
+
     def test_page_controls(self):
         path=Path(__file__).resolve().parents[1]/'pages/2_Soil_Bag_Tests.py'
         a=AppTest.from_file(str(path),default_timeout=30).run()
+        self.assertEqual(len(a.exception),0)
+        self.assertEqual(a.number_input(key='bag_H').value,254.)
+        self.assertEqual(a.number_input(key='rings_Paper').value,4)
+        self.assertIn('Dried sand',a.multiselect[0].value[3])
+        a.number_input(key='bag_tape_K').set_value(10.).run()
+        self.assertFalse(a.warning)
+        a.number_input(key='bag_soft').set_value(20.).run()
         self.assertEqual(len(a.exception),0)
         a.selectbox[0].set_value('Membrane').run()
         self.assertEqual(len(a.exception),0)

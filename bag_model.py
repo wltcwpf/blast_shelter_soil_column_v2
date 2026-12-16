@@ -3,9 +3,9 @@ import numpy as np
 
 @dataclass(frozen=True)
 class BagParameters:
-    height: float=.40
-    width: float=.40
-    depth: float=.40
+    height: float=.254
+    width: float=.254
+    depth: float=.254
     soil_E: float=5e6
     soil_cap: float=500e3
     peak_strain: float=.15
@@ -20,12 +20,18 @@ class BagParameters:
     confinement_factor: float=3.
     rupture: bool=True
 
+    tape_rings: int=4
+    tape_width: float=.0508
+    tape_stiffness: float=0.  # N/m per unit hoop strain
+
     def validate(self):
         if not all(np.isfinite(v) for v in asdict(self).values()):raise ValueError('All parameters must be finite.')
         for k in ['height','width','depth','soil_E','soil_cap','peak_strain','soil_softening','rupture_softening']:
             if getattr(self,k)<=0:raise ValueError(k+' must be positive.')
-        for k in ['bag_E','bag_thickness','bag_strength','lateral_ratio','confinement_factor']:
+        for k in ['tape_width','tape_stiffness','tape_rings','bag_E','bag_thickness','bag_strength','lateral_ratio','confinement_factor']:
             if getattr(self,k)<0:raise ValueError(k+' must be nonnegative.')
+        if self.tape_rings != int(self.tape_rings):
+            raise ValueError('Tape ring count must be an integer.')
         if not 0<self.peak_strain<1:raise ValueError('Peak strain must be between 0 and 1.')
         if not 0<=self.residual_ratio<=1 or not 0<=self.bag_residual<=1:raise ValueError('Residual fractions must be between 0 and 1.')
 
@@ -42,8 +48,11 @@ def response(p,strain):
         bag=np.where(e<=er,trial,after)
     else:bag=trial
     radius=p.width*p.depth/(p.width+p.depth)
-    pressure=p.bag_thickness*bag/radius;extra=p.confinement_factor*pressure
-    return dict(strain=e,shortening_m=e*p.height,soil_stress_Pa=soil,bag_contribution_Pa=extra,confinement_Pa=pressure,stress_Pa=soil+extra,force_N=(soil+extra)*p.width*p.depth,lateral_strain=lateral,bag_stress_Pa=bag)
+    # Average over initial height. Overlapping layers add linearly.
+    tape_pressure=(p.tape_rings*p.tape_width/p.height)*p.tape_stiffness*lateral/radius
+    wall_pressure=p.bag_thickness*bag/radius
+    pressure=wall_pressure+tape_pressure;extra=p.confinement_factor*pressure
+    return dict(strain=e,shortening_m=e*p.height,soil_stress_Pa=soil,bag_contribution_Pa=p.confinement_factor*wall_pressure,tape_contribution_Pa=p.confinement_factor*tape_pressure,tape_pressure_Pa=tape_pressure,confinement_Pa=pressure,stress_Pa=soil+extra,force_N=(soil+extra)*p.width*p.depth,lateral_strain=lateral,bag_stress_Pa=bag)
 
 def corrected_test(position_in,load_lbf,contact_mm=0.,tare_N=0.,compliance_mm_kN=0.):
     x=np.asarray(position_in,dtype=float);f=np.asarray(load_lbf,dtype=float)*4.4482216152605-tare_N

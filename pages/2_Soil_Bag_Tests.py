@@ -12,15 +12,16 @@ from soil_bag_guide import render_soil_parameters
 st.set_page_config(page_title='Soil–bag compression tests',layout='wide')
 st.title('Soil–bag compression and test comparison')
 st.markdown('Compress a rectangular soil specimen inside a bag and compare its predicted response with the five supplied tests. Soil compression mobilizes bag tension and confinement. Soil softening and optional bag rupture allow the total resistance to decline.')
-st.info('Exploratory model. The 400 mm height and width defaults are rough estimates for the lower upright column section in the supplied photograph. Depth is assumed to be 400 mm. These are not measured test-specimen dimensions. Material defaults are illustrative. Enter actual test conditions before assessing agreement. This page has no central air cavity.')
+st.info('Test setup: KEVIDKO Solex natural kraft paper bag with rope handles, nominally 10 × 10 × 10 in (254 mm per side). Four single rings of 2 in Gorilla duct tape sit side by side around the bag, covering 8 of 10 inches of its height.')
+st.caption('Black or silver tape was used; color by test was not recorded here. The listed 100 gsm paper was a different supplier’s option. Soil and paper properties are illustrative. Use measured filled dimensions when available.')
 with st.sidebar:
     def box(label,value,key,minimum=0.,help=None):
         return st.number_input(label,min_value=float(minimum),value=float(value),format='%.6g',key='bag_'+key,help=help)
     st.header('Rectangular specimen')
-    st.caption('Photo-based starting estimate: lower upright section only. Depth assumes a square footprint; use actual test dimensions for comparisons.')
-    H=box('Initial height (mm)',400,'H',.001)/1000
-    W=box('Initial width (mm)',400,'W',.001)/1000
-    D=box('Initial depth (mm)',400,'D',.001)/1000
+    st.caption('Nominal bag size: 254 mm per side. Test dimensions are independently editable.')
+    H=box('Initial height (mm)',254,'H',.001)/1000
+    W=box('Initial width (mm)',254,'W',.001)/1000
+    D=box('Initial depth (mm)',254,'D',.001)/1000
     st.header('Soil response')
     E=box('Initial soil Young’s modulus (MPa)',5,'E',.001)*1e6
     cap=box('Soil loading-curve stress scale q꜀ (kPa)',500,'cap',.001)*1000
@@ -39,10 +40,19 @@ with st.sidebar:
     bs=box('Bag softening strain scale (%)',defaults[3],material+'soft',.001)/100
     br=box('Residual bag resistance (%)',defaults[4],material+'res')/100
     conf=box('Axial confinement multiplier',3,'conf')
+    st.header('Tape reinforcement')
+    st.caption('Reported wrap: Gorilla duct tape, 2 in × 30 yd roll. Set rings to zero for an unwrapped specimen.')
+    rings=st.number_input('Single tape rings',min_value=0,value=4 if material=='Paper' else 0,key='rings_'+material)
+    band=box('Ring width (mm)',50.8,'band',.001)/1000
+    stiffness=box('Tape tensile stiffness per unit width (kN/m)',0,'tape_K',help='Divide strip tension in kN by strip width in metres and by tensile strain as a fraction.')*1000
+    ratio=rings*band/H
+    st.caption(f'Total band width: {rings*band*1000:g} mm · {ratio:.1%} of initial height.')
+    if ratio>1:st.warning('Bands exceed the height. The model counts overlapping layers additively.')
     st.header('Simulation range')
     maxe=box('Maximum axial strain (%)',30,'maxe',.001)/100
     points=int(box('Number of simulation points',601,'points',50))
-p=BagParameters(H,W,D,E,cap,ep,res,soft,lat,be,bt,strength,bs,br,conf,rupture)
+p=BagParameters(H,W,D,E,cap,ep,res,soft,lat,be,bt,strength,bs,br,conf,rupture,tape_rings=rings,tape_width=band,tape_stiffness=stiffness)
+if rings and not stiffness:st.warning("Tape stiffness is unknown. The simulation excludes tape resistance until you enter a stiffness in the sidebar.")
 try:
     if points>20000:raise ValueError('Use at most 20,000 simulation points.')
     sim=response(p,np.linspace(0,maxe,points))
@@ -57,9 +67,9 @@ with st.expander('Test dimensions and measurement corrections'):
     for item in manifest:
         i=item['id'];st.markdown('**'+item['label']+'** — '+item['source'])
         cols=st.columns(3)
-        th=cols[0].number_input('Height (mm)',min_value=.001,value=H*1000,key=f'th{i}')
-        tw=cols[1].number_input('Width (mm)',min_value=.001,value=W*1000,key=f'tw{i}')
-        td=cols[2].number_input('Depth (mm)',min_value=.001,value=D*1000,key=f'td{i}')
+        th=cols[0].number_input('Height (mm)',min_value=.001,value=254.,key=f'th{i}')
+        tw=cols[1].number_input('Width (mm)',min_value=.001,value=254.,key=f'tw{i}')
+        td=cols[2].number_input('Depth (mm)',min_value=.001,value=254.,key=f'td{i}')
         cols=st.columns(3)
         offset=cols[0].number_input('Contact offset (mm)',value=0.,key=f'offset{i}')
         tare=cols[1].number_input('Load tare (N)',value=0.,key=f'tare{i}')
@@ -67,7 +77,7 @@ with st.expander('Test dimensions and measurement corrections'):
         a=np.loadtxt(ROOT/'data'/f'test_{i}.csv',delimiter=',',skiprows=1)
         x,f=corrected_test(a[:,0],a[:,1],offset,tare,compliance)
         tests.append(dict(item=item,x=x,f=f,strain=x/th,stress=f/(tw*td)*1000))
-        config.append(dict(test=i,height_mm=th,width_mm=tw,depth_mm=td,contact_offset_mm=offset,tare_N=tare,compliance_mm_kN=compliance))
+        config.append(dict(test=i,label=item["label"],height_mm=th,width_mm=tw,depth_mm=td,contact_offset_mm=offset,tare_N=tare,compliance_mm_kN=compliance))
 loadtab,stresstab,components,theory=st.tabs(['Load–displacement','Stress–strain','Component response','Model explanation'])
 colors=['#2563eb','#16a34a','#9333ea','#ea580c','#0891b2']
 def figure(stress=False):
@@ -76,7 +86,7 @@ def figure(stress=False):
         if t['item']['label'] not in selected:continue
         ix=np.flatnonzero((t['x']>=0)&(t['f']>=0));ix=ix[::max(1,len(ix)//2500)]
         fig.add_trace(go.Scatter(x=t['strain'][ix]*100 if stress else t['x'][ix],y=t['stress'][ix] if stress else t['f'][ix]/1000,name=t['item']['label'],line=dict(color=colors[j]),mode='lines'))
-    fig.update_layout(height=500,xaxis_title='Axial engineering strain (%)' if stress else 'Shortening / corrected position change (mm)',yaxis_title='Nominal axial stress (kPa)' if stress else 'Load (kN)',legend=dict(orientation='h'))
+    fig.update_layout(height=630,xaxis_title='Axial engineering strain (%)' if stress else 'Shortening / corrected position change (mm)',yaxis_title='Nominal axial stress (kPa)' if stress else 'Load (kN)',legend=dict(orientation='h',font_size=15,y=-.2),margin=dict(b=175),font_size=16)
     return fig
 with loadtab:
     st.plotly_chart(figure(),width='stretch')
@@ -99,7 +109,7 @@ with stresstab:
     else:st.info('Enter actual test dimensions above and confirm them to display stress–strain comparisons.')
 with components:
     fig=go.Figure()
-    for key,name in [('soil_stress_Pa','Soil contribution'),('bag_contribution_Pa','Bag confinement contribution'),('stress_Pa','Total')]:fig.add_trace(go.Scatter(x=sim['strain']*100,y=sim[key]/1000,name=name))
+    for key,name in [('soil_stress_Pa','Soil contribution'),('bag_contribution_Pa','Bag confinement contribution'),('tape_contribution_Pa','Tape confinement contribution'),('stress_Pa','Total')]:fig.add_trace(go.Scatter(x=sim['strain']*100,y=sim[key]/1000,name=name))
     fig.update_layout(xaxis_title='Axial strain (%)',yaxis_title='Nominal axial stress (kPa)',height=420);st.plotly_chart(fig,width='stretch')
     st.caption('The bag contribution is additional axial resistance induced by lateral confinement. Direct axial load in bag fabric is omitted.')
 with theory:
@@ -109,10 +119,13 @@ with theory:
     st.latex(r'\sigma_b(\varepsilon>\varepsilon_r)=f_b[R_b+(1-R_b)e^{-(\varepsilon-\varepsilon_r)/s_b}]')
     st.subheader('3. Approximate confinement and total force')
     st.markdown('For initial width W and depth D, use equivalent radius rₑ = 2A/P = WD/(W+D), with area A = WD and perimeter P = 2(W+D). Bag thickness tᵦ converts tensile stress to an equivalent lateral pressure pᵦ. An empirical multiplier c converts this into extra axial resistance.')
-    st.latex(r'p_b=t_b\sigma_b/r_e,\quad F=WD(q_s+c\,p_b),\quad\delta=H\varepsilon')
+    st.markdown('The tape stretches as the bag widens. Each ring adds tension around the perimeter. To estimate its average effect, multiply the number of rings **n** by their width **b** and divide by the initial height **H**. Four 50.8 mm rings on a 254 mm bag give a factor of 0.80.')
+    st.latex(r'p_b=t_b\sigma_b/r_e,\qquad p_t=\frac{nb}{H}\frac{K_t\beta\varepsilon}{r_e}')
+    st.markdown('Tape tensile stiffness per unit width **Kₜ** is the slope of tension per width versus tensile strain. The model assumes the tape follows the lateral strain and stays intact even after paper damage. It averages pressure over the height and omits slip, peeling and tape rupture.')
+    st.latex(r'F=WD[q_s+c(p_b+p_t)],\qquad\delta=H\varepsilon')
     st.markdown('This is a phenomenological monotonic loading envelope. The equivalent-radius rule is an approximation for rectangular bags, not an exact membrane solution. Lateral expansion is prescribed rather than solved by radial equilibrium. Corners, seams, paper anisotropy, end friction, local bulging, and confinement feedback on dilation are omitted. Initial dimensions define nominal stresses. Unloading, cyclic plasticity, gas pressure, and time-dependent behavior are not modeled.')
     st.subheader('4. Interpreting comparisons')
-    st.markdown('The source columns are Position (in) and Load (lbf). Conversion factors are 25.4 mm/in and 4.4482216152605 N/lbf. The first position is a provisional travel origin. Contact offsets and compliance require test information. Load drops alone do not identify whether soil or bag failed. Different parameter combinations can fit similar axial curves. Measured dimensions, moisture, density, rates, and bag properties were not supplied. The default 400 × 400 × 400 mm geometry approximates the photographed lower upright section; it does not establish the size of the five laboratory specimens. Filename labels are preserved without assigning unverified conditions. Use measured metadata and held-out tests before claiming validation.')
+    st.markdown('The source columns are Position (in) and Load (lbf). Conversion factors are 25.4 mm/in and 4.4482216152605 N/lbf. The first position is a provisional travel origin. Contact offsets and compliance require test information. Load drops alone do not identify whether soil or bag failed. Different parameter combinations can fit similar axial curves. Tests 1–3 are the standard displacement-controlled series. Compare Test 4 (dried sand) and Test 5 (load control) separately. The curve uses prescribed shortening; it does not simulate the machine controller or adjust soil properties for drying. Use measured metadata and held-out tests before claiming validation.')
     st.markdown('[Measurement reference: Instron, Universal Testing Machine Compliance](https://www.instron.com/wp-content/uploads/2024/07/compliance-correction.pdf). The response equations above are empirical model choices.')
 def csv_text(columns):
     f=io.StringIO();w=csv.writer(f);w.writerow(columns);w.writerows(zip(*columns.values()));return f.getvalue()
@@ -120,4 +133,4 @@ st.download_button('Download simulated response CSV',csv_text(sim),'bag_simulati
 st.download_button('Download model and comparison settings',json.dumps(dict(material=material,parameters_SI=asdict(p),maximum_strain=maxe,points=points,test_settings=config),indent=2),'bag_settings.json','application/json')
 with st.expander('Source data and corrected-data downloads'):
     st.caption('Five supplied records are bundled as full-resolution numeric CSV conversions in data/. Publishing this project makes these records accessible to app viewers.')
-    for t in tests:st.download_button(t['item']['label']+' corrected CSV',csv_text(dict(corrected_shortening_mm=t['x'],corrected_force_N=t['f'],engineering_strain=t['strain'],nominal_stress_kPa=t['stress'])),f"test_{t['item']['id']}_corrected.csv",'text/csv',key=f"export{t['item']['id']}")
+    for t in tests:st.download_button(t['item']['label']+' corrected CSV',csv_text(dict(corrected_shortening_mm=t['x'],corrected_force_N=t['f'],engineering_strain=t['strain'],nominal_stress_kPa=t['stress'])),f"test_{t['item']['id']}_{t['item']['condition'].lower().replace(' ','_')}_cube_{t['item']['cube']}_{t['item']['control'].lower()}_control_corrected.csv" ,'text/csv',key=f"export{t['item']['id']}")
