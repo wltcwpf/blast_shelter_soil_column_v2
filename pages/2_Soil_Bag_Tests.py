@@ -82,6 +82,7 @@ def corrected_test(position_in,load_lbf,contact_mm=0.,tare_N=0.,compliance_mm_kN
     return (x-x[0])*25.4-contact_mm-compliance_mm_kN*f/1000,f
 
 """Interactive explanations of empirical soil-bag model parameters."""
+from dataclasses import replace
 import numpy as np
 
 import plotly.graph_objects as go
@@ -136,7 +137,10 @@ def render_soil_parameters(p):
     st.caption('This illustration may extend beyond the simulation range to show the softening trend. It stops below 100% compression. The total soil–bag peak can differ from the soil peak shown here.')
     st.markdown(f'''| Parameter | Physical interpretation | Current value |
 |---|---|---|
-| Eₛ — soil stiffness scale | Slope with respect to mobilized strain at its origin | {p.soil_E/1e6:.3g} MPa |
+| n — loading exponent | Controls how quickly resistance builds after the offset | {p.exponent:.3g} |
+| d — mobilization offset | Shortening before the soil contributes | {p.seating*p.height*1000:.3g} mm |
+| β — lateral expansion ratio | Sideways strain per unit of axial compression | {p.lateral_ratio:.3g} |
+| Eₛ — soil stiffness scale | A higher value raises the stress at the same mobilized strain | {p.soil_E/1e6:.3g} MPa |
 | q꜀ — loading-curve stress scale | Asymptote of the loading branch if it were continued without softening | {p.soil_cap/1000:.3g} kPa |
 | εₚ — strain at soil peak | Compression strain where the soil curve switches to softening | {p.peak_strain*100:.3g}% |
 | qₚ — calculated soil peak stress | Loading stress evaluated at εₚ | {qp/1000:.3g} kPa |
@@ -146,7 +150,25 @@ def render_soil_parameters(p):
         st.caption('With residual fraction equal to 100%, the soil curve stays at its peak after εₚ, so there is no softening drop.')
     if es>limit:
         st.caption('The point εₚ + sₛ falls beyond the illustrated strain range and is not marked.')
-    st.markdown('**Loading branch.** A loose specimen may shorten before much resistance develops. The effective offset d delays the soil response while the bag still stretches. A larger exponent n delays the rise further. These fitted values describe the curve; they cannot distinguish compaction from machine seating.')
+    st.subheader('When does the soil start resisting, and how quickly?')
+    peak_mm=p.height*p.peak_strain*1000
+    d=p.height*p.seating*1000
+    st.markdown(f'**Offset d sets the starting point.** The soil starts contributing after **{d:.3g} mm** of shortening. The bag can stretch before then. The offset can reflect loose packing or seating in the testing machine; the load record alone cannot separate them.')
+    st.markdown('**Exponent n sets the shape.** The model uses an effective strain **u** to represent how much compression mobilizes soil resistance. Halfway from the offset to the peak, n = 1 mobilizes half the peak strain, while n = 2 mobilizes one quarter. The stress follows a nonlinear relation, so its percentages differ.')
+    x=np.linspace(0,p.peak_strain,501)
+    alt_n=2 if p.exponent==1 else 1
+    alt_d=0 if d else .2*peak_mm
+    curves=[(p,'Current settings','#172033','solid'),
+            (replace(p,exponent=alt_n),f'Change only n to {alt_n}','#007e83','dash'),
+            (replace(p,seating=alt_d/(1000*p.height)),f'Change only d to {alt_d:.3g} mm','#c15016','dot')]
+    fig=go.Figure()
+    for case,label,color,dash in curves:
+        fig.add_trace(go.Scatter(x=x*p.height*1000,y=soil_stress(x,case)[0]/1000,
+            name=label,line=dict(color=color,width=3,dash=dash)))
+    fig.update_layout(height=530,xaxis_title='Shortening (mm)',yaxis_title='Soil stress (kPa)')
+    st.plotly_chart(readable_plot(fig),width='stretch')
+    st.caption(f'Current n = {p.exponent:.3g}, d = {d:.3g} mm. All three curves reach the same soil peak at {peak_mm:.3g} mm and {qp/1000:.3g} kPa. Each comparison changes just one input.')
+    st.markdown('**Loading equation.** Divide shortening by initial height H to obtain compression strain ε. Subtract the offset strain ε₀, then express the remaining compression as a fraction of the distance to the peak. Raising that fraction to n gives the fraction of peak strain mobilized.')
     st.latex(r'\varepsilon_0=d/H,\quad u=\varepsilon_p\left(\frac{\max(0,\varepsilon-\varepsilon_0)}{\varepsilon_p-\varepsilon_0}\right)^n,\quad q_s=\frac{E_s u}{1+E_s u/q_c}\quad (\varepsilon\leq\varepsilon_p)')
     st.markdown('At peak strain, u equals the peak strain. With zero offset and n = 1, the stiffness scale equals the initial soil tangent modulus. For the calibrated curves it is an effective scale.')
     st.markdown('**After the peak.** The curve approaches Rₛqₚ. A smaller sₛ produces a sharper load decrease; a larger value spreads the decrease over more compression. Strain scale is an absolute strain increment: a scale of 8% means eight percentage points after the peak.')
@@ -275,14 +297,22 @@ with st.sidebar:
     W=box('Initial width (mm)',254,'W',.001)/1000
     D=box('Initial depth (mm)',254,'D',.001)/1000
     st.header('Soil response')
-    n=box('Loading exponent n',None,'n',1.)
-    seat=box('Soil mobilization offset (mm)',None,'seat')
-    E=box('Soil stiffness scale Eₛ (MPa)',None,'E',.001)*1e6
-    cap=box('Soil loading-curve stress scale q꜀ (kPa)',None,'cap',.001)*1000
-    ep=box('Strain at soil peak (%)',None,'ep',.001)/100
-    res=box('Residual soil resistance (% of peak)',None,'res')/100
-    soft=box('Soil softening strain scale (%)',None,'soft',.001)/100
-    lat=box('Effective lateral expansion ratio β',.3,'lat',help='Prescribed effective expansion ratio, not a full 3D Poisson law.')
+    n=box('Loading exponent n',None,'n',1.,help='Controls how quickly soil resistance builds after the offset. A larger n gives less resistance early and a steeper rise near the peak.')
+    st.caption('Controls how quickly soil resistance builds after the offset. A larger n gives less resistance early and a steeper rise near the peak.')
+    seat=box('Soil mobilization offset (mm)',None,'seat',help='Shortening before the soil starts resisting. At 5 mm, only the wrap contributes during the first 5 mm.')
+    st.caption('Shortening before the soil starts resisting. At 5 mm, only the wrap contributes during the first 5 mm.')
+    E=box('Soil stiffness scale Eₛ (MPa)',None,'E',.001,help='Raise this to increase soil resistance at a given compression before the peak. It equals the initial tangent modulus only when n = 1 and the offset is zero.')*1e6
+    st.caption('Raise this to increase soil resistance at a given compression before the peak. It equals the initial tangent modulus only when n = 1 and the offset is zero.')
+    cap=box('Soil loading-curve stress scale q꜀ (kPa)',None,'cap',.001,help='Controls how much the loading curve flattens. A higher value allows a higher peak stress. The peak itself is calculated.')*1000
+    st.caption('Controls how much the loading curve flattens. A higher value allows a higher peak stress. The peak itself is calculated.')
+    ep=box('Strain at soil peak (%)',None,'ep',.001,help='Shortening at the soil peak as a percentage of initial height. At 254 mm, 15% means 38.1 mm.')/100
+    st.caption('Shortening at the soil peak as a percentage of initial height. At 254 mm, 15% means 38.1 mm.')
+    res=box('Residual soil resistance (% of peak)',None,'res',help='Fraction of peak soil stress retained after substantial compression. At 60%, a 300 kPa peak approaches 180 kPa.')/100
+    st.caption('Fraction of peak soil stress retained after substantial compression. At 60%, a 300 kPa peak approaches 180 kPa.')
+    soft=box('Soil softening strain scale (%)',None,'soft',.001,help='Extra strain needed to complete 63% of the drop toward residual stress. A smaller value makes the decline sharper.')/100
+    st.caption('Extra strain needed to complete 63% of the drop toward residual stress. A smaller value makes the decline sharper.')
+    lat=box('Effective lateral expansion ratio β',.3,'lat',help='Sideways expansion divided by axial compression. At β = 0.30, 10% compression gives 3% expansion and stretches the wrap.')
+    st.caption('Sideways expansion divided by axial compression. At β = 0.30, 10% compression gives 3% expansion and stretches the wrap.')
     st.header('Bag material')
     material=st.selectbox('Bag material',['Paper','Membrane'],key='bag_material')
     st.caption('Selection loads illustrative editable presets. These are not measured bag properties.')
