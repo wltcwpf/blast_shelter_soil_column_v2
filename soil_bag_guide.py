@@ -1,11 +1,13 @@
 """Interactive explanations of empirical soil-bag model parameters."""
 import numpy as np
+from bag_model import loading_strain
 import plotly.graph_objects as go
 import streamlit as st
 
 
 def soil_stress(e,p):
-    loading=p.soil_E*e/(1+p.soil_E*e/p.soil_cap)
+    u=loading_strain(np.minimum(e,p.peak_strain),p)
+    loading=p.soil_E*u/(1+p.soil_E*u/p.soil_cap)
     peak=p.soil_E*p.peak_strain/(1+p.soil_E*p.peak_strain/p.soil_cap)
     after=peak*(p.residual_ratio+(1-p.residual_ratio)*np.exp(-np.maximum(e-p.peak_strain,0)/p.soil_softening))
     return np.where(e<=p.peak_strain,loading,after),peak
@@ -39,8 +41,6 @@ def render_soil_parameters(p):
     fig.add_trace(go.Scatter(x=[p.peak_strain*100],y=[qp/1000],mode='markers',marker=dict(size=10,color='#dc2626'),name='Soil peak'))
     fig.add_annotation(x=p.peak_strain*100,y=qp/1000,text='Peak: (εₚ, qₚ)',showarrow=True,ax=60,ay=-55)
     fig.add_vline(x=p.peak_strain*100,line_dash='dot',line_color='#dc2626')
-    tangent_end=min(p.peak_strain/3,qp/p.soil_E*.5)
-    fig.add_trace(go.Scatter(x=[0,tangent_end*100],y=[0,p.soil_E*tangent_end/1000],name='Initial tangent: slope Eₛ',line=dict(color='#64748b',dash='dash')))
     es=p.peak_strain+p.soil_softening
     if es<=limit:
         qs=qr+(qp-qr)*np.exp(-1)
@@ -53,7 +53,7 @@ def render_soil_parameters(p):
     st.caption('This illustration may extend beyond the simulation range to show the softening trend. It stops below 100% compression. The total soil–bag peak can differ from the soil peak shown here.')
     st.markdown(f'''| Parameter | Physical interpretation | Current value |
 |---|---|---|
-| Eₛ — initial soil Young’s modulus | Initial slope of the soil loading curve | {p.soil_E/1e6:.3g} MPa |
+| Eₛ — soil stiffness scale | Slope with respect to mobilized strain at its origin | {p.soil_E/1e6:.3g} MPa |
 | q꜀ — loading-curve stress scale | Asymptote of the loading branch if it were continued without softening | {p.soil_cap/1000:.3g} kPa |
 | εₚ — strain at soil peak | Compression strain where the soil curve switches to softening | {p.peak_strain*100:.3g}% |
 | qₚ — calculated soil peak stress | Loading stress evaluated at εₚ | {qp/1000:.3g} kPa |
@@ -63,8 +63,9 @@ def render_soil_parameters(p):
         st.caption('With residual fraction equal to 100%, the soil curve stays at its peak after εₚ, so there is no softening drop.')
     if es>limit:
         st.caption('The point εₚ + sₛ falls beyond the illustrated strain range and is not marked.')
-    st.markdown('**Loading branch.** At very small strain, soil stress is approximately Eₛε. As strain increases, the curve becomes less steep. A larger q꜀ makes this reduction in tangent stiffness more gradual. The actual peak is calculated at εₚ:')
-    st.latex(r'q_s=\frac{E_s\varepsilon}{1+E_s\varepsilon/q_c}\quad(\varepsilon\leq\varepsilon_p),\qquad q_p=\frac{E_s\varepsilon_p}{1+E_s\varepsilon_p/q_c}')
+    st.markdown('**Loading branch.** A loose specimen may shorten before much resistance develops. The effective offset d delays the soil response while the bag still stretches. A larger exponent n delays the rise further. These fitted values describe the curve; they cannot distinguish compaction from machine seating.')
+    st.latex(r'\varepsilon_0=d/H,\quad u=\varepsilon_p\left(\frac{\max(0,\varepsilon-\varepsilon_0)}{\varepsilon_p-\varepsilon_0}\right)^n,\quad q_s=\frac{E_s u}{1+E_s u/q_c}\quad (\varepsilon\leq\varepsilon_p)')
+    st.markdown('At peak strain, u equals the peak strain. With zero offset and n = 1, the stiffness scale equals the initial soil tangent modulus. For the calibrated curves it is an effective scale.')
     st.markdown('**After the peak.** The curve approaches Rₛqₚ. A smaller sₛ produces a sharper load decrease; a larger value spreads the decrease over more compression. Strain scale is an absolute strain increment: a scale of 8% means eight percentage points after the peak.')
     st.latex(r'q_s=q_p\left[R_s+(1-R_s)e^{-(\varepsilon-\varepsilon_p)/s_s}\right]\quad(\varepsilon>\varepsilon_p)')
     st.write(f'For the current height of {p.height*1000:.0f} mm, the prescribed soil peak occurs at {p.height*p.peak_strain*1000:.2f} mm shortening. The residual soil stress approaches {qr/1000:.2f} kPa.')
@@ -73,7 +74,8 @@ def render_soil_parameters(p):
     loading_e=np.linspace(0,min(.99,max(.25,2*p.peak_strain)),400)
     for factor,color in [(.5,'#0891b2'),(1,'#2563eb'),(2,'#ea580c')]:
         cap=p.soil_cap*factor
-        y=p.soil_E*loading_e/(1+p.soil_E*loading_e/cap)
+        u=loading_strain(loading_e,p)
+        y=p.soil_E*u/(1+p.soil_E*u/cap)
         fig.add_trace(go.Scatter(x=loading_e*100,y=y/1000,name=f'q꜀ = {cap/1000:.3g} kPa',line=dict(color=color,width=3 if factor==1 else 2)))
     fig.add_hline(y=p.soil_cap/1000,line_dash='dash',annotation_text='Current q꜀: loading asymptote')
     fig.add_vline(x=p.peak_strain*100,line_dash='dot',annotation_text='εₚ: softening begins')

@@ -106,8 +106,12 @@ The KEVIDKO Solex kraft bag is nominally 254 × 254 × 254 mm. Four adjacent 50.
 
 Keep `streamlit_app.py` as the entrypoint. Upload the entire extracted project contents, preserving folders. In particular add `bag_model.py`, `pages/2_Soil_Bag_Tests.py`, and the complete `data/` folder. Streamlit automatically shows the new page in sidebar navigation. Existing hollow-column code and its defaults are retained. Run `python -m unittest discover -s tests -v` locally to check both pages.
 
-Photographic scale assumption: nearby adults approximately 1.70–1.85 m tall suggest a lower upright section roughly 0.35–0.45 m tall and 0.35–0.45 m wide. Perspective, unknown human heights, bag bulging, and the partly hidden junction with the arch limit accuracy. The 0.40 m depth is an assumed matching dimension, not independently estimated from the image. The arched portion is excluded.
-
 Project/repository name: soil-column-streamlit_v2. Keep streamlit_app.py as the Streamlit entrypoint.
 
-The soil–bag Model explanation tab now includes annotated interactive plots of the soil peak, residual resistance, initial tangent modulus, softening strain scale, loading-scale sensitivity, and lateral expansion ratio. These illustrations update with the sidebar parameters. Upload soil_bag_guide.py and the revised pages/2_Soil_Bag_Tests.py together.
+The soil–bag Model explanation tab now includes annotated interactive plots of the soil peak, residual resistance, stiffness scale, softening strain scale, loading-scale sensitivity, and lateral expansion ratio. These illustrations update with the sidebar parameters. Upload soil_bag_guide.py and the revised pages/2_Soil_Bag_Tests.py together.
+
+### Soil calibration
+
+Select T1–T5 to load independent effective fits. Reload restores soil parameters only. Original illustrative model restores the old loading law. Fit keys: E (MPa), cap (kPa), ep, soft and res (%), seat (mm), n (dimensionless). Run python fit_bags.py with SciPy installed to regenerate data/fits.json offline. SciPy is not needed for deployment. Each fit uses nonnegative observations, 200 equal travel bins, and a peak residual multiplied by four; reported calibration RMSE excludes the extra peak term. Live overlap metrics use 100 simulation bins. Do not extrapolate residual strength from the short tails. Tape effects may already be absorbed in fitted soil parameters.
+
+T4 starts at 0% gravimetric water content. T1–T3 and T5 are unknown. Enter measured values, choose an in-range target and apply to linearly interpolate each parameter between neighboring displacement-controlled anchors. This is a sensitivity scenario, not an identified moisture law. Reapply after edits. Settings export records inputs and the applied source.

@@ -24,21 +24,32 @@ class BagParameters:
     tape_width: float=.0508
     tape_stiffness: float=0.  # N/m per unit hoop strain
 
+    exponent: float=1.
+    seating: float=0.
+
     def validate(self):
         if not all(np.isfinite(v) for v in asdict(self).values()):raise ValueError('All parameters must be finite.')
         for k in ['height','width','depth','soil_E','soil_cap','peak_strain','soil_softening','rupture_softening']:
             if getattr(self,k)<=0:raise ValueError(k+' must be positive.')
         for k in ['tape_width','tape_stiffness','tape_rings','bag_E','bag_thickness','bag_strength','lateral_ratio','confinement_factor']:
             if getattr(self,k)<0:raise ValueError(k+' must be nonnegative.')
+        if not 0 <= self.seating < self.peak_strain or self.exponent < 1:
+            raise ValueError('Seating must be below peak strain and loading exponent must be at least one.')
         if self.tape_rings != int(self.tape_rings):
             raise ValueError('Tape ring count must be an integer.')
         if not 0<self.peak_strain<1:raise ValueError('Peak strain must be between 0 and 1.')
         if not 0<=self.residual_ratio<=1 or not 0<=self.bag_residual<=1:raise ValueError('Residual fractions must be between 0 and 1.')
 
+def loading_strain(e,p):
+    span=p.peak_strain-p.seating
+    return p.peak_strain*(np.maximum(e-p.seating,0)/span)**p.exponent
+
+
 def response(p,strain):
     p.validate();e=np.asarray(strain,dtype=float)
     if np.any(~np.isfinite(e)) or np.any(e<0) or np.any(e>=1):raise ValueError('Strain must be finite and between 0 and 1.')
-    pre=p.soil_E*e/(1+p.soil_E*e/p.soil_cap)
+    u=loading_strain(np.minimum(e,p.peak_strain),p)
+    pre=p.soil_E*u/(1+p.soil_E*u/p.soil_cap)
     qp=p.soil_E*p.peak_strain/(1+p.soil_E*p.peak_strain/p.soil_cap)
     post=qp*(p.residual_ratio+(1-p.residual_ratio)*np.exp(-np.maximum(e-p.peak_strain,0)/p.soil_softening))
     soil=np.where(e<=p.peak_strain,pre,post);lateral=p.lateral_ratio*e;trial=p.bag_E*lateral
